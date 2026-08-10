@@ -13,6 +13,8 @@ CONTENTS="$APP_DIR/Contents"
 MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 EXECUTABLE="$MACOS/KeepAwake"
+ICONSET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/keepawake-icon.XXXXXX")"
+trap 'rm -rf "$ICONSET_DIR"' EXIT
 
 if ! /usr/bin/xcrun --find swiftc >/dev/null 2>&1; then
   print -u2 "Swift compiler was not found. Install Apple's Command Line Tools for Xcode, then run this file again."
@@ -33,12 +35,34 @@ SDK_PATH="$(/usr/bin/xcrun --sdk macosx --show-sdk-path)"
   -sdk "$SDK_PATH" \
   -framework AppKit \
   -framework Foundation \
+  -framework ServiceManagement \
   -o "$EXECUTABLE"
 
 cp "$ROOT/Resources/caffeinate-helper-v1.sh" "$RESOURCES/caffeinate-helper-v1.sh"
 chmod 755 "$RESOURCES/caffeinate-helper-v1.sh"
 cp "$ROOT/Resources/KeepAwakeLogoLight.png" "$RESOURCES/KeepAwakeLogoLight.png"
 cp "$ROOT/Resources/KeepAwakeLogoDark.png" "$RESOURCES/KeepAwakeLogoDark.png"
+
+mkdir -p "$ICONSET_DIR/KeepAwake.iconset"
+ICON_SOURCE="$ROOT/Resources/KeepAwakeLogoDark.png"
+make_icon() {
+  local filename="$1"
+  local size="$2"
+  /usr/bin/sips --resampleHeightWidth "$size" "$size" "$ICON_SOURCE" \
+    --out "$ICONSET_DIR/KeepAwake.iconset/$filename" >/dev/null
+}
+make_icon "icon_16x16.png" 16
+make_icon "icon_16x16@2x.png" 32
+make_icon "icon_32x32.png" 32
+make_icon "icon_32x32@2x.png" 64
+make_icon "icon_128x128.png" 128
+make_icon "icon_128x128@2x.png" 256
+make_icon "icon_256x256.png" 256
+make_icon "icon_256x256@2x.png" 512
+make_icon "icon_512x512.png" 512
+make_icon "icon_512x512@2x.png" 1024
+/usr/bin/iconutil --convert icns \
+  --output "$RESOURCES/KeepAwake.icns" "$ICONSET_DIR/KeepAwake.iconset"
 
 cat > "$CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -57,6 +81,8 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
     <string>Keep Awake</string>
     <key>CFBundleDisplayName</key>
     <string>Keep Awake</string>
+    <key>CFBundleIconFile</key>
+    <string>KeepAwake.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 
 @MainActor
 final class KeepAwakeController: NSObject, NSApplicationDelegate {
@@ -7,6 +8,7 @@ final class KeepAwakeController: NSObject, NSApplicationDelegate {
 
     private let statusMenuItem = NSMenuItem(title: "状態: オフ", action: nil, keyEquivalent: "")
     private let stopMenuItem = NSMenuItem(title: "停止", action: #selector(stopAction), keyEquivalent: "s")
+    private let loginItemMenuItem = NSMenuItem(title: "ログイン時に起動", action: #selector(toggleLoginItem), keyEquivalent: "")
 
     private var caffeinateProcess: Process?
     private var endDate: Date?
@@ -19,8 +21,10 @@ final class KeepAwakeController: NSObject, NSApplicationDelegate {
         appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in
                 self?.refreshStatus()
+                self?.updateApplicationIcon()
             }
         }
+        updateApplicationIcon()
         refreshStatus()
     }
 
@@ -55,6 +59,10 @@ final class KeepAwakeController: NSObject, NSApplicationDelegate {
         stopMenuItem.target = self
         stopMenuItem.isEnabled = false
         menu.addItem(stopMenuItem)
+        menu.addItem(.separator())
+        loginItemMenuItem.target = self
+        updateLoginItemMenuItem()
+        menu.addItem(loginItemMenuItem)
         menu.addItem(.separator())
         menu.addItem(makeMenuItem("Keep Awake を終了", action: #selector(quitAction), key: "q"))
 
@@ -162,6 +170,31 @@ final class KeepAwakeController: NSObject, NSApplicationDelegate {
     @objc private func quitAction() {
         stopCaffeinate()
         NSApplication.shared.terminate(nil)
+    }
+
+    @objc private func toggleLoginItem() {
+        let service = SMAppService.mainApp
+
+        do {
+            switch service.status {
+            case .enabled:
+                try service.unregister()
+            case .notRegistered, .notFound:
+                try service.register()
+            case .requiresApproval:
+                showError("システム設定 > 一般 > ログイン項目と機能拡張で、このアプリの起動を許可してください。")
+            @unknown default:
+                showError("ログイン時の起動状態を確認できません。")
+            }
+        } catch {
+            showError("ログイン時の起動設定を変更できませんでした: \(error.localizedDescription)")
+        }
+
+        updateLoginItemMenuItem()
+    }
+
+    private func updateLoginItemMenuItem() {
+        loginItemMenuItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
     private func startCaffeinate(duration: Int?) {
@@ -272,6 +305,18 @@ final class KeepAwakeController: NSObject, NSApplicationDelegate {
         let symbolName = active ? "cup.and.saucer.fill" : "cup.and.saucer"
         button.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Keep Awake")
         button.title = button.image == nil ? "Awake" : ""
+    }
+
+    private func updateApplicationIcon() {
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let resourceName = isDark ? "KeepAwakeLogoDark" : "KeepAwakeLogoLight"
+
+        guard let url = Bundle.main.url(forResource: resourceName, withExtension: "png"),
+              let image = NSImage(contentsOf: url) else {
+            return
+        }
+
+        NSApp.applicationIconImage = image
     }
 
     private func formatDuration(_ seconds: Int) -> String {
